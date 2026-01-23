@@ -1,9 +1,10 @@
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export type ProcessingStep =
   | 'downloading'
   | 'transcribing'
   | 'analyzing'
+  | 'generating_thumbnail'
   | 'cutting'
   | 'merging'
   | 'converting';
@@ -31,6 +32,7 @@ export interface StatusResponse {
   };
   result?: {
     download_url: string;
+    thumbnail_url?: string;
     moments: Moment[];
   };
   error?: string;
@@ -81,6 +83,10 @@ export function getDownloadUrl(jobId: string): string {
   return `${API_BASE_URL}/api/download/${jobId}`;
 }
 
+export function getThumbnailUrl(jobId: string): string {
+  return `${API_BASE_URL}/api/thumbnail/${jobId}`;
+}
+
 export function isValidYouTubeUrl(url: string): boolean {
   const patterns = [
     /^https?:\/\/(www\.)?youtube\.com\/watch\?v=[\w-]+/,
@@ -94,6 +100,7 @@ export const STEP_LABELS: Record<ProcessingStep, string> = {
   downloading: 'Downloading video',
   transcribing: 'Transcribing audio',
   analyzing: 'Analyzing content',
+  generating_thumbnail: 'Generating thumbnail',
   cutting: 'Cutting clips',
   merging: 'Merging segments',
   converting: 'Converting to MP4',
@@ -103,6 +110,7 @@ export const STEP_ORDER: ProcessingStep[] = [
   'downloading',
   'transcribing',
   'analyzing',
+  'generating_thumbnail',
   'cutting',
   'merging',
   'converting',

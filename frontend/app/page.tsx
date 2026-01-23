@@ -20,6 +20,7 @@ export default function Home() {
   const [currentStep, setCurrentStep] = useState<ProcessingStep>('downloading');
   const [percent, setPercent] = useState(0);
   const [moments, setMoments] = useState<Moment[]>([]);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
   console.log('[Page] Current state:', appState, 'jobId:', jobId);
@@ -30,8 +31,9 @@ export default function Home() {
       console.log('[Page] Poll result:', status);
 
       if (status.status === 'completed' && status.result) {
-        console.log('[Page] Job completed!');
+        console.log('[Page] Job completed!', 'thumbnail_url:', status.result.thumbnail_url);
         setMoments(status.result.moments || []);
+        setThumbnailUrl(status.result.thumbnail_url);
         setAppState('completed');
         return true;
       }
@@ -105,6 +107,7 @@ export default function Home() {
     setCurrentStep('downloading');
     setPercent(0);
     setMoments([]);
+    setThumbnailUrl(undefined);
     setError(null);
   };
 
@@ -132,7 +135,7 @@ export default function Home() {
         )}
 
         {appState === 'completed' && jobId && (
-          <VideoResult jobId={jobId} moments={moments} onReset={handleReset} />
+          <VideoResult jobId={jobId} moments={moments} thumbnailUrl={thumbnailUrl} onReset={handleReset} />
         )}
 
         {appState === 'error' && (

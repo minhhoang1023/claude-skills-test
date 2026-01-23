@@ -13,6 +13,7 @@ from services.youtube import is_valid_youtube_url, download_video
 from services.transcriber import transcribe_video, get_transcript_with_timestamps
 from services.analyzer import analyze_transcript
 from services.video_processor import process_video
+from services.thumbnail_generator import generate_thumbnail
 
 load_dotenv()
 
@@ -53,10 +54,18 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS middleware
+# CORS middleware - allow frontend origins from env or defaults
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+CORS_ORIGINS = [
+    "http://localhost:3000",
+    FRONTEND_URL,
+]
+# Remove duplicates and empty strings
+CORS_ORIGINS = list(set(filter(None, CORS_ORIGINS)))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
@@ -93,12 +102,28 @@ async def process_video_job(job_id: str, youtube_url: str):
             transcript_text = get_transcript_with_timestamps(transcript)
             update_job_status(job_id, "processing", "transcribing", 40)
 
-            # Step 3: Analyze with Claude (40-60%)
+            # Step 3: Analyze with Claude (40-55%)
             update_job_status(job_id, "processing", "analyzing", 50)
             moments = await asyncio.to_thread(analyze_transcript, transcript_text)
-            update_job_status(job_id, "processing", "analyzing", 60)
+            update_job_status(job_id, "processing", "analyzing", 55)
 
-            # Step 4-5: Cut and merge (60-90%)
+            # Step 4: Generate thumbnail (55-65%)
+            update_job_status(job_id, "processing", "generating_thumbnail", 60)
+            thumbnail_path = os.path.join(DOWNLOADS_DIR, f"thumbnail_{job_id}.png")
+            best_moment = moments[0] if moments else None
+            thumbnail_generated = False
+            if best_moment:
+                try:
+                    await asyncio.to_thread(
+                        generate_thumbnail, best_moment['reason'], thumbnail_path
+                    )
+                    thumbnail_generated = True
+                    print(f"[Main] Thumbnail generated for job {job_id}")
+                except Exception as e:
+                    print(f"[Main] Thumbnail generation failed (non-fatal): {e}")
+            update_job_status(job_id, "processing", "generating_thumbnail", 65)
+
+            # Step 5-6: Cut and merge (65-90%)
             update_job_status(job_id, "processing", "cutting", 70)
             update_job_status(job_id, "processing", "merging", 80)
 
@@ -109,15 +134,15 @@ async def process_video_job(job_id: str, youtube_url: str):
             )
             update_job_status(job_id, "processing", "converting", 100)
 
-            # Complete
-            update_job_status(
-                job_id,
-                "completed",
-                result={
-                    "download_url": f"/api/download/{job_id}",
-                    "moments": moments
-                }
-            )
+            # Complete - build result with optional thumbnail
+            result_data = {
+                "download_url": f"/api/download/{job_id}",
+                "moments": moments
+            }
+            if thumbnail_generated:
+                result_data["thumbnail_url"] = f"/api/thumbnail/{job_id}"
+
+            update_job_status(job_id, "completed", result=result_data)
             print(f"[Main] Job {job_id} completed successfully!")
 
         except ValueError as e:
@@ -178,6 +203,24 @@ async def download_result(job_id: str):
         file_path,
         media_type="video/mp4",
         filename=f"vibecut_{job_id}.mp4"
+    )
+
+
+@app.get("/api/thumbnail/{job_id}")
+async def get_thumbnail(job_id: str):
+    """Get generated thumbnail for a job."""
+    if job_id not in jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    file_path = os.path.join(DOWNLOADS_DIR, f"thumbnail_{job_id}.png")
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+
+    print(f"[Main] Serving thumbnail for job {job_id}")
+    return FileResponse(
+        file_path,
+        media_type="image/png",
+        filename=f"vibecut_thumbnail_{job_id}.png"
     )
 
 

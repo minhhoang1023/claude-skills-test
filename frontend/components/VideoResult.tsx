@@ -1,17 +1,19 @@
 'use client';
 
-import { Moment, getDownloadUrl } from '@/lib/api';
+import { Moment, getDownloadUrl, getThumbnailUrl } from '@/lib/api';
 
 interface VideoResultProps {
   jobId: string;
   moments: Moment[];
+  thumbnailUrl?: string;
   onReset: () => void;
 }
 
-export default function VideoResult({ jobId, moments, onReset }: VideoResultProps) {
+export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: VideoResultProps) {
   const videoUrl = getDownloadUrl(jobId);
+  const thumbnailFullUrl = thumbnailUrl ? getThumbnailUrl(jobId) : null;
 
-  console.log('[VideoResult] Rendering with jobId:', jobId, 'moments:', moments);
+  console.log('[VideoResult] Rendering with jobId:', jobId, 'moments:', moments, 'thumbnailUrl:', thumbnailUrl);
 
   const handleDownload = () => {
     console.log('[VideoResult] Download clicked');
@@ -59,6 +61,42 @@ export default function VideoResult({ jobId, moments, onReset }: VideoResultProp
             Your browser does not support the video tag.
           </video>
         </div>
+
+        {/* Thumbnail preview */}
+        {thumbnailFullUrl && (
+          <div className="mb-6">
+            <h4 className="text-sm font-medium text-gray-400 mb-3">
+              Viral thumbnail:
+            </h4>
+            <div className="relative aspect-video bg-surface-light rounded-xl overflow-hidden mb-3">
+              <img
+                src={thumbnailFullUrl}
+                alt="Generated viral thumbnail"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <a
+              href={thumbnailFullUrl}
+              download={`vibecut_thumbnail_${jobId}.png`}
+              className="inline-flex items-center gap-2 text-sm text-accent hover:text-accent/80 transition-colors"
+            >
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                />
+              </svg>
+              Download thumbnail
+            </a>
+          </div>
+        )}
 
         {/* Moments list */}
         {moments.length > 0 && (
