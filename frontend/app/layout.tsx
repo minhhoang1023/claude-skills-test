@@ -1,21 +1,19 @@
-import type { Metadata } from 'next'
-import './globals.css'
+import type { Metadata } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Viral Clip Creator | AI-Powered Video Magic',
-  description: 'Transform long-form content into viral short clips with AI',
-}
+  title: 'Vibe Cut - AI Video Clip Generator',
+  description: 'Turn long videos into viral clips with AI',
+};
 
 export default function RootLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: React.ReactNode;
 }) {
   return (
     <html lang="en">
-      <body className="antialiased">
-        {children}
-      </body>
+      <body className="min-h-screen bg-background">{children}</body>
     </html>
-  )
+  );
 }

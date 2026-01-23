@@ -1,100 +1,109 @@
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = 'http://localhost:8000';
 
-interface TranscriptSegment {
-  text: string
-  start: number
-  duration: number
+export type ProcessingStep =
+  | 'downloading'
+  | 'transcribing'
+  | 'analyzing'
+  | 'cutting'
+  | 'merging'
+  | 'converting';
+
+export type JobStatus = 'processing' | 'completed' | 'failed';
+
+export interface Moment {
+  start_time: string;
+  end_time: string;
+  reason: string;
 }
 
-interface TranscriptResponse {
-  video_id: string
-  title: string
-  transcript: TranscriptSegment[]
+export interface ProcessResponse {
+  job_id: string;
+  status: JobStatus;
+  message: string;
 }
 
-interface ViralMoment {
-  start_time: number
-  end_time: number
-  quote: string
-  reason: string
+export interface StatusResponse {
+  job_id: string;
+  status: JobStatus;
+  progress?: {
+    step: ProcessingStep;
+    percent: number;
+  };
+  result?: {
+    download_url: string;
+    moments: Moment[];
+  };
+  error?: string;
 }
 
-interface AnalyzeResponse {
-  moments: ViralMoment[]
+export interface ApiError {
+  error: string;
 }
 
-interface Clip {
-  url: string
-  quote: string
-  reason: string
-  start_time: number
-  end_time: number
-}
-
-interface ProcessResponse {
-  download_url: string
-  clips: Clip[]
-}
-
-export async function submitUrl(url: string): Promise<TranscriptResponse> {
-  console.log('[API] Submitting URL:', url)
-
-  const response = await fetch(`${API_BASE_URL}/api/transcript`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ url }),
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Failed to fetch transcript' }))
-    throw new Error(error.message || 'Failed to fetch transcript')
-  }
-
-  const data = await response.json()
-  console.log('[API] Transcript response:', data)
-  return data
-}
-
-export async function analyzeTranscript(transcript: TranscriptSegment[]): Promise<AnalyzeResponse> {
-  console.log('[API] Analyzing transcript with', transcript.length, 'segments')
-
-  const response = await fetch(`${API_BASE_URL}/api/analyze`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ transcript }),
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Failed to analyze transcript' }))
-    throw new Error(error.message || 'Failed to analyze transcript')
-  }
-
-  const data = await response.json()
-  console.log('[API] Analysis response:', data)
-  return data
-}
-
-export async function processVideo(videoId: string, moments: ViralMoment[]): Promise<ProcessResponse> {
-  console.log('[API] Processing video:', videoId, 'with', moments.length, 'moments')
+export async function startProcessing(youtubeUrl: string): Promise<ProcessResponse> {
+  console.log('[API] Starting processing for URL:', youtubeUrl);
 
   const response = await fetch(`${API_BASE_URL}/api/process`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ video_id: videoId, moments }),
-  })
+    body: JSON.stringify({ youtube_url: youtubeUrl }),
+  });
+
+  const data = await response.json();
+  console.log('[API] Process response:', data);
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Failed to process video' }))
-    throw new Error(error.message || 'Failed to process video')
+    console.error('[API] Process error:', data);
+    throw new Error((data as ApiError).error || 'Failed to start processing');
   }
 
-  const data = await response.json()
-  console.log('[API] Process response:', data)
-  return data
+  return data as ProcessResponse;
 }
+
+export async function checkStatus(jobId: string): Promise<StatusResponse> {
+  console.log('[API] Checking status for job:', jobId);
+
+  const response = await fetch(`${API_BASE_URL}/api/status/${jobId}`);
+  const data = await response.json();
+  console.log('[API] Status response:', data);
+
+  if (!response.ok) {
+    console.error('[API] Status error:', data);
+    throw new Error((data as ApiError).error || 'Failed to check status');
+  }
+
+  return data as StatusResponse;
+}
+
+export function getDownloadUrl(jobId: string): string {
+  return `${API_BASE_URL}/api/download/${jobId}`;
+}
+
+export function isValidYouTubeUrl(url: string): boolean {
+  const patterns = [
+    /^https?:\/\/(www\.)?youtube\.com\/watch\?v=[\w-]+/,
+    /^https?:\/\/youtu\.be\/[\w-]+/,
+    /^https?:\/\/(www\.)?youtube\.com\/shorts\/[\w-]+/,
+  ];
+  return patterns.some(pattern => pattern.test(url));
+}
+
+export const STEP_LABELS: Record<ProcessingStep, string> = {
+  downloading: 'Downloading video',
+  transcribing: 'Transcribing audio',
+  analyzing: 'Analyzing content',
+  cutting: 'Cutting clips',
+  merging: 'Merging segments',
+  converting: 'Converting to MP4',
+};
+
+export const STEP_ORDER: ProcessingStep[] = [
+  'downloading',
+  'transcribing',
+  'analyzing',
+  'cutting',
+  'merging',
+  'converting',
+];

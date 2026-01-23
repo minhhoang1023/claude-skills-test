@@ -1,211 +1,172 @@
-'use client'
+'use client';
 
-import { useState } from 'react'
-import { motion } from 'framer-motion'
-import UrlInput from '@/components/UrlInput'
-import ProcessingState from '@/components/ProcessingState'
-import ClipPreview from '@/components/ClipPreview'
-import { submitUrl, analyzeTranscript, processVideo } from '@/lib/api'
+import { useState, useEffect, useCallback } from 'react';
+import UrlInput from '@/components/UrlInput';
+import ProcessingStatus from '@/components/ProcessingStatus';
+import VideoResult from '@/components/VideoResult';
+import {
+  startProcessing,
+  checkStatus,
+  StatusResponse,
+  ProcessingStep,
+  Moment,
+} from '@/lib/api';
 
-type ProcessingStep = 'idle' | 'fetching' | 'analyzing' | 'cutting' | 'merging' | 'complete' | 'error'
-
-interface Clip {
-  url: string
-  quote: string
-  reason: string
-  start_time: number
-  end_time: number
-}
-
-interface ProcessingResult {
-  download_url: string
-  clips: Clip[]
-}
+type AppState = 'idle' | 'processing' | 'completed' | 'error';
 
 export default function Home() {
-  const [currentStep, setCurrentStep] = useState<ProcessingStep>('idle')
-  const [result, setResult] = useState<ProcessingResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [appState, setAppState] = useState<AppState>('idle');
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [currentStep, setCurrentStep] = useState<ProcessingStep>('downloading');
+  const [percent, setPercent] = useState(0);
+  const [moments, setMoments] = useState<Moment[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleUrlSubmit = async (url: string) => {
+  console.log('[Page] Current state:', appState, 'jobId:', jobId);
+
+  const pollStatus = useCallback(async (id: string) => {
     try {
-      setError(null)
-      setCurrentStep('fetching')
-      console.log('[UI] URL submitted:', url)
+      const status: StatusResponse = await checkStatus(id);
+      console.log('[Page] Poll result:', status);
 
-      const transcriptData = await submitUrl(url)
-      console.log('[API] Transcript received:', transcriptData.transcript.length, 'segments')
+      if (status.status === 'completed' && status.result) {
+        console.log('[Page] Job completed!');
+        setMoments(status.result.moments || []);
+        setAppState('completed');
+        return true;
+      }
 
-      setCurrentStep('analyzing')
-      const analysisData = await analyzeTranscript(transcriptData.transcript)
-      console.log('[API] Viral moments:', analysisData.moments.length)
+      if (status.status === 'failed') {
+        console.log('[Page] Job failed:', status.error);
+        setError(status.error || 'Processing failed');
+        setAppState('error');
+        return true;
+      }
 
-      setCurrentStep('cutting')
-      await new Promise(resolve => setTimeout(resolve, 1500))
+      if (status.progress) {
+        setCurrentStep(status.progress.step);
+        setPercent(status.progress.percent);
+      }
 
-      setCurrentStep('merging')
-      const processResult = await processVideo(transcriptData.video_id, analysisData.moments)
-      console.log('[API] Video ready:', processResult.download_url)
-
-      setCurrentStep('complete')
-      setResult(processResult)
+      return false;
     } catch (err) {
-      console.error('Processing error:', err)
-      setError(err instanceof Error ? err.message : 'An error occurred during processing')
-      setCurrentStep('error')
+      console.error('[Page] Poll error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to check status');
+      setAppState('error');
+      return true;
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (appState !== 'processing' || !jobId) return;
+
+    console.log('[Page] Starting polling for job:', jobId);
+    let intervalId: NodeJS.Timeout;
+
+    const poll = async () => {
+      const isDone = await pollStatus(jobId);
+      if (isDone) {
+        console.log('[Page] Polling complete, clearing interval');
+        clearInterval(intervalId);
+      }
+    };
+
+    poll();
+    intervalId = setInterval(poll, 2000);
+
+    return () => {
+      console.log('[Page] Cleanup: clearing polling interval');
+      clearInterval(intervalId);
+    };
+  }, [appState, jobId, pollStatus]);
+
+  const handleSubmit = async (url: string) => {
+    console.log('[Page] handleSubmit called with:', url);
+    setError(null);
+    setAppState('processing');
+    setCurrentStep('downloading');
+    setPercent(0);
+
+    try {
+      const response = await startProcessing(url);
+      console.log('[Page] Process started, jobId:', response.job_id);
+      setJobId(response.job_id);
+    } catch (err) {
+      console.error('[Page] Start processing error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to start processing');
+      setAppState('error');
+    }
+  };
 
   const handleReset = () => {
-    setCurrentStep('idle')
-    setResult(null)
-    setError(null)
-  }
+    console.log('[Page] Resetting state');
+    setAppState('idle');
+    setJobId(null);
+    setCurrentStep('downloading');
+    setPercent(0);
+    setMoments([]);
+    setError(null);
+  };
 
   return (
-    <main className="min-h-screen relative overflow-hidden">
-      {/* Animated background gradients */}
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-neon-blue/10 rounded-full blur-3xl animate-pulse-glow" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-neon-cyan/10 rounded-full blur-3xl animate-pulse-glow" style={{ animationDelay: '1s' }} />
+    <main className="min-h-screen flex flex-col items-center justify-center px-4 py-12">
+      {/* Header */}
+      <div className="text-center mb-12">
+        <h1 className="text-5xl sm:text-6xl font-bold mb-4">
+          <span className="text-primary">VIBE</span>
+          <span className="text-accent"> CUT</span>
+        </h1>
+        <p className="text-gray-400 text-lg sm:text-xl">
+          Turn long videos into viral clips
+        </p>
       </div>
 
-      <div className="relative z-10 container mx-auto px-4 py-12 md:py-20">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="text-center mb-16"
-        >
-          <h1 className="text-5xl md:text-7xl font-bold mb-4 bg-gradient-to-r from-neon-blue via-neon-cyan to-neon-purple bg-clip-text text-transparent">
-            Viral Clip Creator
-          </h1>
-          <p className="text-xl md:text-2xl text-gray-400 font-light">
-            AI-powered extraction of viral moments from any video
-          </p>
-        </motion.div>
-
-        {/* Main Content */}
-        {currentStep === 'idle' && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
-            <UrlInput onSubmit={handleUrlSubmit} />
-          </motion.div>
+      {/* Main content */}
+      <div className="w-full max-w-2xl">
+        {appState === 'idle' && (
+          <UrlInput onSubmit={handleSubmit} isLoading={false} />
         )}
 
-        {currentStep !== 'idle' && currentStep !== 'complete' && currentStep !== 'error' && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <ProcessingState currentStep={currentStep} />
-          </motion.div>
+        {appState === 'processing' && (
+          <ProcessingStatus currentStep={currentStep} percent={percent} />
         )}
 
-        {currentStep === 'error' && error && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5 }}
-            className="max-w-2xl mx-auto"
-          >
-            <div className="bg-red-900/20 border border-red-500/50 rounded-2xl p-8 text-center">
-              <div className="text-red-400 text-5xl mb-4">⚠️</div>
-              <h3 className="text-2xl font-bold text-red-300 mb-2">Processing Failed</h3>
-              <p className="text-gray-300 mb-6">{error}</p>
-              <button
-                onClick={handleReset}
-                className="px-8 py-3 bg-gradient-to-r from-neon-blue to-neon-cyan text-dark-900 font-semibold rounded-lg hover:shadow-neon-strong transition-all duration-300"
-              >
-                Try Again
-              </button>
-            </div>
-          </motion.div>
+        {appState === 'completed' && jobId && (
+          <VideoResult jobId={jobId} moments={moments} onReset={handleReset} />
         )}
 
-        {currentStep === 'complete' && result && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.6 }}
-          >
-            {/* Download button for merged video */}
-            <div className="text-center mb-12">
-              <motion.a
-                href={result.download_url}
-                download
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.4, delay: 0.2 }}
-                className="inline-flex items-center gap-3 px-10 py-5 bg-gradient-to-r from-neon-blue to-neon-cyan text-dark-900 font-bold text-lg rounded-xl hover:shadow-neon-strong transition-all duration-300 transform hover:scale-105"
+        {appState === 'error' && (
+          <div className="card text-center">
+            <div className="w-12 h-12 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-4">
+              <svg
+                className="w-6 h-6 text-red-500"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
               >
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                Download Merged Video
-              </motion.a>
-              <p className="text-gray-400 mt-3 text-sm">All clips combined into one viral-ready video</p>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
             </div>
-
-            {/* Individual clips */}
-            <div className="mb-8">
-              <h2 className="text-3xl font-bold mb-8 text-center">
-                <span className="bg-gradient-to-r from-neon-cyan to-neon-purple bg-clip-text text-transparent">
-                  Your Viral Clips
-                </span>
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {result.clips.map((clip, index) => (
-                  <ClipPreview key={index} clip={clip} index={index} />
-                ))}
-              </div>
-            </div>
-
-            {/* Reset button */}
-            <div className="text-center mt-12">
-              <button
-                onClick={handleReset}
-                className="px-8 py-3 bg-dark-700 hover:bg-dark-600 border border-neon-blue/30 text-neon-cyan font-semibold rounded-lg transition-all duration-300 hover:shadow-neon"
-              >
-                Create Another Video
-              </button>
-            </div>
-          </motion.div>
-        )}
-
-        {/* Feature highlights - show only on idle */}
-        {currentStep === 'idle' && (
-          <motion.div
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.4 }}
-            className="grid grid-cols-1 md:grid-cols-3 gap-8 mt-24 max-w-5xl mx-auto"
-          >
-            {[
-              { icon: '🎯', title: 'AI-Powered', desc: 'Smart analysis finds the most viral moments' },
-              { icon: '⚡', title: 'Lightning Fast', desc: 'Process videos in seconds, not hours' },
-              { icon: '🎬', title: 'Pro Quality', desc: 'Cinema-grade cuts ready for social media' },
-            ].map((feature, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.5 + i * 0.1 }}
-                className="text-center p-6 rounded-xl bg-dark-800/50 border border-dark-600 hover:border-neon-blue/50 transition-all duration-300"
-              >
-                <div className="text-5xl mb-4">{feature.icon}</div>
-                <h3 className="text-xl font-bold mb-2 text-neon-cyan">{feature.title}</h3>
-                <p className="text-gray-400">{feature.desc}</p>
-              </motion.div>
-            ))}
-          </motion.div>
+            <h3 className="text-xl font-semibold text-white mb-2">
+              Something went wrong
+            </h3>
+            <p className="text-gray-400 mb-6">{error}</p>
+            <button onClick={handleReset} className="btn-primary">
+              Try again
+            </button>
+          </div>
         )}
       </div>
+
+      {/* Footer */}
+      <footer className="mt-16 text-center text-gray-600 text-sm">
+        <p>Paste any YouTube URL and let AI find the best moments</p>
+      </footer>
     </main>
-  )
+  );
 }

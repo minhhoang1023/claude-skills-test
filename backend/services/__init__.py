@@ -1,1 +1,1 @@
-# Services package for video processing backend
+# Services package
