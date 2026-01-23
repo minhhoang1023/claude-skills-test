@@ -115,11 +115,11 @@ export default function Home() {
     <main className="min-h-screen flex flex-col items-center justify-center px-4 py-12">
       {/* Header */}
       <div className="text-center mb-12">
-        <h1 className="text-5xl sm:text-6xl font-bold mb-4">
-          <span className="text-primary">VIBE</span>
-          <span className="text-accent"> CUT</span>
+        <h1 className="text-5xl sm:text-6xl font-bold font-space-grotesk mb-4">
+          <span className="text-white">VIBE</span>
+          <span className="gradient-text-up"> CUT</span>
         </h1>
-        <p className="text-gray-400 text-lg sm:text-xl">
+        <p className="text-cool-gray text-lg sm:text-xl font-inter">
           Turn long videos into viral clips
         </p>
       </div>
@@ -155,10 +155,10 @@ export default function Home() {
                 />
               </svg>
             </div>
-            <h3 className="text-xl font-semibold text-white mb-2">
+            <h3 className="text-xl font-semibold text-white mb-2 font-space-grotesk">
               Something went wrong
             </h3>
-            <p className="text-gray-400 mb-6">{error}</p>
+            <p className="text-cool-gray mb-6 font-inter">{error}</p>
             <button onClick={handleReset} className="btn-primary">
               Try again
             </button>
@@ -167,7 +167,7 @@ export default function Home() {
       </div>
 
       {/* Footer */}
-      <footer className="mt-16 text-center text-gray-600 text-sm">
+      <footer className="mt-16 text-center text-cool-gray text-sm font-inter">
         <p>Paste any YouTube URL and let AI find the best moments</p>
       </footer>
     </main>

@@ -25,7 +25,7 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
       <div className="card">
         {/* Success header */}
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full bg-cosmic-teal flex items-center justify-center">
             <svg
               className="w-6 h-6 text-white"
               fill="none"
@@ -41,10 +41,10 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
             </svg>
           </div>
           <div>
-            <h3 className="text-xl font-semibold text-white">
+            <h3 className="text-xl font-semibold text-white font-space-grotesk">
               Your clip is ready!
             </h3>
-            <p className="text-gray-400 text-sm">
+            <p className="text-cool-gray text-sm font-inter">
               {moments.length} viral moment{moments.length !== 1 ? 's' : ''} extracted
             </p>
           </div>
@@ -65,10 +65,10 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
         {/* Thumbnail preview */}
         {thumbnailFullUrl && (
           <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-400 mb-3">
+            <h4 className="text-sm font-medium text-cool-gray mb-3 font-inter">
               Viral thumbnail:
             </h4>
-            <div className="relative aspect-video bg-surface-light rounded-xl overflow-hidden mb-3">
+            <div className="relative aspect-video bg-void-black rounded-xl overflow-hidden mb-3 border border-electric-indigo/20">
               <img
                 src={thumbnailFullUrl}
                 alt="Generated viral thumbnail"
@@ -78,7 +78,7 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
             <a
               href={thumbnailFullUrl}
               download={`vibecut_thumbnail_${jobId}.png`}
-              className="inline-flex items-center gap-2 text-sm text-accent hover:text-accent/80 transition-colors"
+              className="inline-flex items-center gap-2 text-sm text-cosmic-teal hover:text-cosmic-teal/80 transition-colors font-inter"
             >
               <svg
                 className="w-4 h-4"
@@ -101,16 +101,16 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
         {/* Moments list */}
         {moments.length > 0 && (
           <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-400 mb-3">
+            <h4 className="text-sm font-medium text-cool-gray mb-3 font-inter">
               Extracted moments:
             </h4>
             <div className="space-y-2">
               {moments.map((moment, index) => (
                 <div
                   key={index}
-                  className="bg-surface-light rounded-lg p-3 text-sm"
+                  className="bg-void-black rounded-lg p-3 text-sm border border-electric-indigo/20"
                 >
-                  <div className="flex items-center gap-2 text-accent mb-1">
+                  <div className="flex items-center gap-2 text-cosmic-teal mb-1 font-inter">
                     <svg
                       className="w-4 h-4"
                       fill="none"
@@ -128,7 +128,7 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
                       {moment.start_time} - {moment.end_time}
                     </span>
                   </div>
-                  <p className="text-gray-300">{moment.reason}</p>
+                  <p className="text-cloud-white font-inter">{moment.reason}</p>
                 </div>
               ))}
             </div>
@@ -158,9 +158,9 @@ export default function VideoResult({ jobId, moments, thumbnailUrl, onReset }: V
           </button>
           <button
             onClick={onReset}
-            className="flex-1 py-3 px-8 rounded-lg border border-surface-light
-                       text-gray-300 font-medium transition-all duration-200
-                       hover:bg-surface-light hover:text-white"
+            className="flex-1 py-3 px-8 rounded-lg border border-electric-indigo/20
+                       text-cool-gray font-medium transition-all duration-200 font-inter
+                       hover:bg-void-black hover:text-white hover:border-electric-indigo"
           >
             Try another video
           </button>

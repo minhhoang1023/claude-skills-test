@@ -1,7 +1,7 @@
 # Python 3.11 slim image for smaller footprint
 FROM python:3.11-slim
 
-# Install ffmpeg and other system dependencies required by Whisper
+# Install ffmpeg for video processing
 RUN apt-get update && apt-get install -y \
     ffmpeg \
     git \

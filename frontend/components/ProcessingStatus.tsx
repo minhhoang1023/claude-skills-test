@@ -18,17 +18,17 @@ export default function ProcessingStatus({
   return (
     <div className="w-full max-w-2xl mx-auto">
       <div className="card animate-pulse-glow">
-        <h3 className="text-xl font-semibold text-center mb-6">
+        <h3 className="text-xl font-semibold text-center mb-6 font-space-grotesk">
           Creating your viral clip...
         </h3>
 
         {/* Progress bar */}
         <div className="mb-8">
-          <div className="flex justify-between text-sm text-gray-400 mb-2">
+          <div className="flex justify-between text-sm text-cool-gray mb-2 font-inter">
             <span>{STEP_LABELS[currentStep]}</span>
             <span>{percent}%</span>
           </div>
-          <div className="h-2 bg-surface-light rounded-full overflow-hidden">
+          <div className="h-2 bg-void-black rounded-full overflow-hidden border border-electric-indigo/20">
             <div
               className="h-full progress-bar-shimmer rounded-full transition-all duration-500 ease-out"
               style={{ width: `${percent}%` }}
@@ -54,10 +54,10 @@ export default function ProcessingStatus({
                 <div
                   className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
                     isCompleted
-                      ? 'bg-green-500'
+                      ? 'bg-cosmic-teal'
                       : isCurrent
-                      ? 'bg-primary'
-                      : 'bg-surface-light'
+                      ? 'bg-electric-indigo'
+                      : 'bg-void-black border border-electric-indigo/20'
                   }`}
                 >
                   {isCompleted ? (
@@ -77,14 +77,14 @@ export default function ProcessingStatus({
                   ) : isCurrent ? (
                     <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
                   ) : (
-                    <div className="w-2 h-2 bg-gray-500 rounded-full" />
+                    <div className="w-2 h-2 bg-cool-gray rounded-full" />
                   )}
                 </div>
 
                 {/* Step label */}
                 <span
-                  className={`text-sm ${
-                    isCurrent ? 'text-white font-medium' : 'text-gray-400'
+                  className={`text-sm font-inter ${
+                    isCurrent ? 'text-white font-medium' : 'text-cool-gray'
                   }`}
                 >
                   {STEP_LABELS[step]}

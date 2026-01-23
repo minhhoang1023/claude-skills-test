@@ -1,18 +1,9 @@
-import whisper
 import os
-from typing import List, Dict
+from typing import Dict
+from openai import OpenAI
+from dotenv import load_dotenv
 
-# Load model once at module level
-_model = None
-
-def get_model():
-    """Lazy load Whisper model."""
-    global _model
-    if _model is None:
-        print("[Transcriber] Loading Whisper base model...")
-        _model = whisper.load_model("base")
-        print("[Transcriber] Model loaded successfully")
-    return _model
+load_dotenv()
 
 def format_timestamp(seconds: float) -> str:
     """Convert seconds to HH:MM:SS format."""
@@ -23,35 +14,37 @@ def format_timestamp(seconds: float) -> str:
 
 def transcribe_video(video_path: str) -> Dict:
     """
-    Transcribe video audio using Whisper.
+    Transcribe video audio using OpenAI Whisper API.
     Returns dict with full text and segments with timestamps.
     """
-    print(f"[Transcriber] Starting transcription: {video_path}")
+    print(f"[Transcriber] Starting transcription via OpenAI API: {video_path}")
 
-    model = get_model()
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-    # Transcribe with word-level timestamps
-    result = model.transcribe(
-        video_path,
-        language="en",
-        verbose=False
-    )
+    with open(video_path, "rb") as audio_file:
+        result = client.audio.transcriptions.create(
+            model="whisper-1",
+            file=audio_file,
+            response_format="verbose_json",
+            timestamp_granularities=["segment"]
+        )
 
-    # Format segments with timestamps
+    print(f"[Transcriber] API response received")
+
     segments = []
-    for segment in result.get('segments', []):
+    for segment in getattr(result, 'segments', []) or []:
         segments.append({
-            'start': segment['start'],
-            'end': segment['end'],
-            'start_formatted': format_timestamp(segment['start']),
-            'end_formatted': format_timestamp(segment['end']),
-            'text': segment['text'].strip()
+            'start': segment.get('start', 0),
+            'end': segment.get('end', 0),
+            'start_formatted': format_timestamp(segment.get('start', 0)),
+            'end_formatted': format_timestamp(segment.get('end', 0)),
+            'text': segment.get('text', '').strip()
         })
 
     transcript = {
-        'text': result.get('text', ''),
+        'text': result.text if hasattr(result, 'text') else '',
         'segments': segments,
-        'language': result.get('language', 'en')
+        'language': getattr(result, 'language', 'en')
     }
 
     print(f"[Transcriber] Transcription complete: {len(segments)} segments")
