@@ -1,58 +1,117 @@
+"""Transcription service using OpenAI Whisper API."""
+
 import os
-from typing import Dict
+import subprocess
+import tempfile
 from openai import OpenAI
-from dotenv import load_dotenv
 
-load_dotenv()
 
-def format_timestamp(seconds: float) -> str:
-    """Convert seconds to HH:MM:SS format."""
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
-
-def transcribe_video(video_path: str) -> Dict:
+def extract_audio(video_path: str, output_path: str) -> str:
     """
-    Transcribe video audio using OpenAI Whisper API.
-    Returns dict with full text and segments with timestamps.
+    Extract audio from video and compress to fit Whisper's 25MB limit.
+
+    Args:
+        video_path: Path to source video
+        output_path: Path for output audio file
+
+    Returns:
+        Path to extracted audio file
     """
-    print(f"[Transcriber] Starting transcription via OpenAI API: {video_path}")
+    print(f"[DEBUG] Extracting audio from video...")
 
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    # Extract audio as MP3 at 64kbps to keep file size small
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i", video_path,
+        "-vn",  # No video
+        "-acodec", "libmp3lame",
+        "-ab", "64k",  # Low bitrate to keep under 25MB
+        "-ar", "16000",  # 16kHz sample rate (good for speech)
+        "-ac", "1",  # Mono
+        output_path
+    ]
 
-    with open(video_path, "rb") as audio_file:
-        result = client.audio.transcriptions.create(
+    subprocess.run(cmd, check=True, capture_output=True)
+
+    file_size_mb = os.path.getsize(output_path) / (1024 * 1024)
+    print(f"[DEBUG] Audio extracted: {file_size_mb:.1f}MB")
+
+    return output_path
+
+
+def transcribe_video(filepath: str) -> dict:
+    """
+    Transcribe a video file using OpenAI Whisper API.
+
+    Args:
+        filepath: Path to the video file
+
+    Returns:
+        dict with 'text' (full transcript) and 'segments' (timestamped segments)
+    """
+    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+
+    # Extract audio to temp file (Whisper has 25MB limit)
+    video_dir = os.path.dirname(filepath)
+    audio_path = os.path.join(video_dir, "temp-audio.mp3")
+    extract_audio(filepath, audio_path)
+
+    print(f"[DEBUG] Sending audio to Whisper API...")
+
+    with open(audio_path, "rb") as audio_file:
+        response = client.audio.transcriptions.create(
             model="whisper-1",
             file=audio_file,
             response_format="verbose_json",
             timestamp_granularities=["segment"]
         )
 
-    print(f"[Transcriber] API response received")
+    # Clean up temp audio file
+    if os.path.exists(audio_path):
+        os.remove(audio_path)
 
     segments = []
-    for segment in getattr(result, 'segments', []) or []:
+    for segment in response.segments:
         segments.append({
-            'start': segment.get('start', 0),
-            'end': segment.get('end', 0),
-            'start_formatted': format_timestamp(segment.get('start', 0)),
-            'end_formatted': format_timestamp(segment.get('end', 0)),
-            'text': segment.get('text', '').strip()
+            "start": segment.start,
+            "end": segment.end,
+            "text": segment.text
         })
 
-    transcript = {
-        'text': result.text if hasattr(result, 'text') else '',
-        'segments': segments,
-        'language': getattr(result, 'language', 'en')
+    full_text = response.text
+    word_count = len(full_text.split())
+
+    print(f"[DEBUG] Transcription complete: {word_count} words")
+
+    return {
+        "text": full_text,
+        "segments": segments
     }
 
-    print(f"[Transcriber] Transcription complete: {len(segments)} segments")
-    return transcript
 
-def get_transcript_with_timestamps(transcript: Dict) -> str:
-    """Format transcript with timestamps for LLM analysis."""
+def format_transcript_with_timestamps(segments: list) -> str:
+    """
+    Format transcript segments into a readable string with timestamps.
+
+    Args:
+        segments: List of segment dicts with 'start', 'end', 'text'
+
+    Returns:
+        Formatted transcript string
+    """
     lines = []
-    for seg in transcript['segments']:
-        lines.append(f"[{seg['start_formatted']} - {seg['end_formatted']}] {seg['text']}")
+    for segment in segments:
+        start_time = format_seconds_to_mmss(segment["start"])
+        end_time = format_seconds_to_mmss(segment["end"])
+        text = segment["text"].strip()
+        lines.append(f"[{start_time} - {end_time}] {text}")
+
     return "\n".join(lines)
+
+
+def format_seconds_to_mmss(seconds: float) -> str:
+    """Convert seconds to MM:SS format."""
+    minutes = int(seconds // 60)
+    secs = int(seconds % 60)
+    return f"{minutes:02d}:{secs:02d}"

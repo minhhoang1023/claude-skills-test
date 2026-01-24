@@ -1,34 +1,47 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
-    './app/**/*.{js,ts,jsx,tsx,mdx}',
+    './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
+    './app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
   theme: {
     extend: {
       colors: {
-        'deep-space': '#0A0A0B',
-        'void-black': '#111113',
-        'electric-indigo': '#4F46E5',
-        'fusion-purple': '#7C3AED',
-        'cosmic-teal': '#06B6D4',
-        'magenta-burst': '#9333EA',
-        'cool-gray': '#6B7280',
-        'cloud-white': '#F5F5F5',
-      },
-      fontFamily: {
-        'space-grotesk': ['Space Grotesk', 'sans-serif'],
-        'inter': ['Inter', 'sans-serif'],
+        primary: {
+          DEFAULT: '#8B5CF6',
+          50: '#F5F3FF',
+          100: '#EDE9FE',
+          200: '#DDD6FE',
+          300: '#C4B5FD',
+          400: '#A78BFA',
+          500: '#8B5CF6',
+          600: '#7C3AED',
+          700: '#6D28D9',
+          800: '#5B21B6',
+          900: '#4C1D95',
+        },
+        accent: {
+          DEFAULT: '#EC4899',
+          pink: '#EC4899',
+          purple: '#A855F7',
+        },
       },
       backgroundImage: {
-        'gradient-rocket': 'linear-gradient(to top, #4F46E5 0%, #6366F1 30%, #7C3AED 70%, #5B21B6 100%)',
-        'gradient-up': 'linear-gradient(to top, #4F46E5, #3B82F6, #2563EB)',
-        'gradient-indigo-purple': 'linear-gradient(to top, #4F46E5, #7C3AED)',
+        'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
+        'gradient-primary': 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        'gradient-hero': 'linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%)',
+        'gradient-card': 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)',
       },
-      boxShadow: {
-        'glow-indigo': '0 0 20px rgba(79, 70, 229, 0.4)',
-        'glow-purple': '0 0 20px rgba(124, 58, 237, 0.4)',
-        'glow-teal': '0 0 20px rgba(6, 182, 212, 0.3)',
+      animation: {
+        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'float': 'float 3s ease-in-out infinite',
+      },
+      keyframes: {
+        float: {
+          '0%, 100%': { transform: 'translateY(0px)' },
+          '50%': { transform: 'translateY(-10px)' },
+        },
       },
     },
   },

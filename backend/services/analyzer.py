@@ -1,78 +1,80 @@
+"""LLM analysis service for identifying viral moments using OpenAI GPT-4o-mini."""
+
 import os
 import json
-import anthropic
-from typing import List, Dict
-from dotenv import load_dotenv
+from openai import OpenAI
 
-load_dotenv()
 
-def analyze_transcript(transcript_text: str) -> List[Dict]:
+ANALYSIS_PROMPT = """You are analyzing a video transcript to find viral clip moments for TikTok/Instagram.
+
+Criteria for a "viral moment":
+- Controversial or contrarian take
+- Surprising insight or "aha" moment
+- Quotable one-liner
+- Emotional hook (passion, frustration, excitement)
+- Concrete, actionable advice
+
+The clips should be from DISTINCT parts of the video (spread out, not overlapping).
+
+Transcript with timestamps:
+{transcript}
+
+Return exactly 5 moments as JSON array:
+[{{"start_time": "MM:SS", "end_time": "MM:SS", "quote": "key phrase", "reason": "why viral", "score": 1-10}}]
+Order by score descending. We will use top 3."""
+
+
+def analyze_transcript(transcript: str) -> list:
     """
-    Use Claude to identify the 3 most viral-worthy moments.
-    Returns list of moments with start_time, end_time, and reason.
+    Analyze transcript to identify viral moments using GPT-4o-mini.
+
+    Args:
+        transcript: Formatted transcript with timestamps
+
+    Returns:
+        List of top 3 viral moments sorted by score
     """
-    print("[Analyzer] Starting Claude analysis...")
+    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
 
-    client = anthropic.Anthropic(
-        api_key=os.getenv("ANTHROPIC_API_KEY")
-    )
+    prompt = ANALYSIS_PROMPT.format(transcript=transcript)
 
-    prompt = f"""Analyze this video transcript and identify the 3 most viral-worthy moments for short-form content (TikTok/Reels).
-
-Look for:
-- Surprising or shocking statements
-- Controversial takes or hot opinions
-- Emotional peaks (excitement, humor, passion)
-- Quotable insights or wisdom
-- Unexpected twists or revelations
-- Funny moments
-
-Each moment should be approximately 10 seconds long.
-
-TRANSCRIPT:
-{transcript_text}
-
-Return ONLY a JSON array with exactly 3 moments. Each moment must have:
-- start_time: timestamp in HH:MM:SS format
-- end_time: timestamp in HH:MM:SS format (approximately 10 seconds after start)
-- reason: brief explanation of why this moment is viral-worthy
-
-Example format:
-[
-  {{"start_time": "00:02:15", "end_time": "00:02:25", "reason": "Controversial opinion about AI that would spark debate"}},
-  {{"start_time": "00:05:42", "end_time": "00:05:52", "reason": "Emotional story with unexpected twist"}},
-  {{"start_time": "00:12:08", "end_time": "00:12:18", "reason": "Quotable insight that's highly shareable"}}
-]
-
-Return ONLY the JSON array, no other text."""
-
-    message = client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=1024,
+    response = client.chat.completions.create(
+        model="gpt-4o-mini",
         messages=[
-            {"role": "user", "content": prompt}
-        ]
+            {
+                "role": "system",
+                "content": "You are a viral content expert. Always respond with valid JSON only, no markdown or extra text."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        temperature=0.7,
+        max_tokens=1000
     )
 
-    response_text = message.content[0].text.strip()
-    print(f"[Analyzer] Claude response: {response_text[:200]}...")
+    response_text = response.choices[0].message.content.strip()
 
-    # Parse JSON response
-    try:
-        # Try to extract JSON if wrapped in markdown
-        if "```json" in response_text:
-            response_text = response_text.split("```json")[1].split("```")[0]
-        elif "```" in response_text:
-            response_text = response_text.split("```")[1].split("```")[0]
+    if response_text.startswith("```"):
+        lines = response_text.split("\n")
+        response_text = "\n".join(lines[1:-1])
 
-        moments = json.loads(response_text.strip())
+    moments = json.loads(response_text)
 
-        if not isinstance(moments, list) or len(moments) != 3:
-            raise ValueError("Expected exactly 3 moments")
+    moments_sorted = sorted(moments, key=lambda x: x.get("score", 0), reverse=True)
 
-        print(f"[Analyzer] Identified {len(moments)} viral moments")
-        return moments
+    top_moments = moments_sorted[:3]
 
-    except (json.JSONDecodeError, ValueError) as e:
-        print(f"[Analyzer] Error parsing response: {e}")
-        raise ValueError(f"Failed to parse Claude response: {e}")
+    print(f"[DEBUG] LLM analysis complete: {len(moments)} moments found")
+
+    return top_moments
+
+
+def parse_mmss_to_seconds(time_str: str) -> int:
+    """Convert MM:SS format to seconds."""
+    parts = time_str.split(":")
+    if len(parts) == 2:
+        minutes, seconds = int(parts[0]), int(parts[1])
+        return minutes * 60 + seconds
+    return 0

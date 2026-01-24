@@ -1,51 +1,44 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const API_BASE_URL = '/api';
 
-export type ProcessingStep =
-  | 'downloading'
-  | 'transcribing'
-  | 'analyzing'
-  | 'generating_thumbnail'
-  | 'cutting'
-  | 'merging'
-  | 'converting';
-
-export type JobStatus = 'processing' | 'completed' | 'failed';
-
-export interface Moment {
-  start_time: string;
-  end_time: string;
-  reason: string;
-}
-
-export interface ProcessResponse {
+interface SubmitVideoResponse {
   job_id: string;
-  status: JobStatus;
+  status: string;
   message: string;
 }
 
-export interface StatusResponse {
+interface StatusResponse {
   job_id: string;
-  status: JobStatus;
-  progress?: {
-    step: ProcessingStep;
-    percent: number;
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  current_step?: string;
+  steps?: {
+    downloading: 'pending' | 'in_progress' | 'completed';
+    transcribing: 'pending' | 'in_progress' | 'completed';
+    analyzing: 'pending' | 'in_progress' | 'completed';
+    clipping: 'pending' | 'in_progress' | 'completed';
   };
-  result?: {
-    download_url: string;
-    thumbnail_url?: string;
-    moments: Moment[];
-  };
-  error?: string;
+  progress_percent?: number;
 }
 
-export interface ApiError {
-  error: string;
+interface Clip {
+  clip_id: string;
+  start_time: string;
+  end_time: string;
+  quote: string;
+  reason: string;
+  download_url: string;
 }
 
-export async function startProcessing(youtubeUrl: string): Promise<ProcessResponse> {
-  console.log('[API] Starting processing for URL:', youtubeUrl);
+interface ClipsResponse {
+  job_id: string;
+  status: string;
+  video_title: string;
+  clips: Clip[];
+  combined_clip_url?: string;
+  preview_url?: string;
+}
 
-  const response = await fetch(`${API_BASE_URL}/api/process`, {
+export async function submitVideo(youtubeUrl: string): Promise<SubmitVideoResponse> {
+  const response = await fetch(`${API_BASE_URL}/process`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -53,65 +46,32 @@ export async function startProcessing(youtubeUrl: string): Promise<ProcessRespon
     body: JSON.stringify({ youtube_url: youtubeUrl }),
   });
 
-  const data = await response.json();
-  console.log('[API] Process response:', data);
-
   if (!response.ok) {
-    console.error('[API] Process error:', data);
-    throw new Error((data as ApiError).error || 'Failed to start processing');
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to submit video');
   }
 
-  return data as ProcessResponse;
+  return response.json();
 }
 
 export async function checkStatus(jobId: string): Promise<StatusResponse> {
-  console.log('[API] Checking status for job:', jobId);
-
-  const response = await fetch(`${API_BASE_URL}/api/status/${jobId}`);
-  const data = await response.json();
-  console.log('[API] Status response:', data);
+  const response = await fetch(`${API_BASE_URL}/status/${jobId}`);
 
   if (!response.ok) {
-    console.error('[API] Status error:', data);
-    throw new Error((data as ApiError).error || 'Failed to check status');
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to check status');
   }
 
-  return data as StatusResponse;
+  return response.json();
 }
 
-export function getDownloadUrl(jobId: string): string {
-  return `${API_BASE_URL}/api/download/${jobId}`;
+export async function getClips(jobId: string): Promise<ClipsResponse> {
+  const response = await fetch(`${API_BASE_URL}/clips/${jobId}`);
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to get clips');
+  }
+
+  return response.json();
 }
-
-export function getThumbnailUrl(jobId: string): string {
-  return `${API_BASE_URL}/api/thumbnail/${jobId}`;
-}
-
-export function isValidYouTubeUrl(url: string): boolean {
-  const patterns = [
-    /^https?:\/\/(www\.)?youtube\.com\/watch\?v=[\w-]+/,
-    /^https?:\/\/youtu\.be\/[\w-]+/,
-    /^https?:\/\/(www\.)?youtube\.com\/shorts\/[\w-]+/,
-  ];
-  return patterns.some(pattern => pattern.test(url));
-}
-
-export const STEP_LABELS: Record<ProcessingStep, string> = {
-  downloading: 'Downloading video',
-  transcribing: 'Transcribing audio',
-  analyzing: 'Analyzing content',
-  generating_thumbnail: 'Generating thumbnail',
-  cutting: 'Cutting clips',
-  merging: 'Merging segments',
-  converting: 'Converting to MP4',
-};
-
-export const STEP_ORDER: ProcessingStep[] = [
-  'downloading',
-  'transcribing',
-  'analyzing',
-  'generating_thumbnail',
-  'cutting',
-  'merging',
-  'converting',
-];

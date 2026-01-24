@@ -1,10 +1,12 @@
 [build]
-# Use nixpacks for standard Next.js build
 builder = "nixpacks"
 
 [deploy]
-# Health check for Next.js
+startCommand = "npm run start"
 healthcheckPath = "/"
 healthcheckTimeout = 100
-# Start command uses Railway's PORT env var
-startCommand = "npm run start -- -p $PORT"
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 10
+
+[[services]]
+name = "frontend"

@@ -1,87 +1,162 @@
-# Vibe Cut API Contract
+# API Contract - AI Video Clipper MVP
 
-This document defines the API contract between frontend and backend.
+## Overview
+This document defines the contract between frontend and backend for the AI Video Clipper MVP.
 
 ## Base URL
 - Development: `http://localhost:8000`
+- Frontend runs on: `http://localhost:3000`
 
 ## Endpoints
 
-### 1. Start Processing
+### 1. Submit Video for Processing
 **POST** `/api/process`
 
-Request:
+**Request Body:**
 ```json
 {
   "youtube_url": "https://www.youtube.com/watch?v=VIDEO_ID"
 }
 ```
 
-Response (202 Accepted):
+**Response (202 Accepted):**
 ```json
 {
   "job_id": "uuid-string",
-  "status": "processing",
-  "message": "Processing started"
+  "status": "queued",
+  "message": "Video processing started"
 }
 ```
 
-Error Response (400):
+**Error Response (400 Bad Request):**
 ```json
 {
   "error": "Invalid YouTube URL"
 }
 ```
 
-### 2. Check Status
+---
+
+### 2. Check Processing Status
 **GET** `/api/status/{job_id}`
 
-Response:
+**Response (200 OK):**
 ```json
 {
   "job_id": "uuid-string",
-  "status": "processing | completed | failed",
-  "progress": {
-    "step": "downloading | transcribing | analyzing | cutting | merging | converting",
-    "percent": 0-100
+  "status": "processing",
+  "current_step": "transcribing",
+  "steps": {
+    "downloading": "completed",
+    "transcribing": "in_progress",
+    "analyzing": "pending",
+    "clipping": "pending"
   },
-  "result": {
-    "download_url": "/api/download/{job_id}",
-    "moments": [
-      {
-        "start_time": "00:04:32",
-        "end_time": "00:04:42",
-        "reason": "Controversial take that would spark debate"
-      }
-    ]
-  },
-  "error": "Error message if failed"
+  "progress_percent": 35
 }
 ```
 
-### 3. Download Result
-**GET** `/api/download/{job_id}`
+**Status Values:**
+- `queued` - Job is waiting to start
+- `processing` - Job is actively being processed
+- `completed` - All clips are ready
+- `failed` - Processing failed
 
-Response: Binary MP4 file with headers:
-- `Content-Type: video/mp4`
-- `Content-Disposition: attachment; filename="vibecut_{job_id}.mp4"`
+**Step Values:**
+- `downloading` - Downloading video from YouTube
+- `transcribing` - Extracting transcript via Whisper
+- `analyzing` - LLM identifying viral moments
+- `clipping` - FFmpeg cutting and cropping clips
 
-## Status Flow
+**Error Response (404 Not Found):**
+```json
+{
+  "error": "Job not found"
+}
 ```
-processing -> completed
-processing -> failed
+
+---
+
+### 3. Get Completed Clips
+**GET** `/api/clips/{job_id}`
+
+**Response (200 OK):**
+```json
+{
+  "job_id": "uuid-string",
+  "status": "completed",
+  "video_title": "Original Video Title",
+  "clips": [
+    {
+      "clip_id": "clip-1",
+      "start_time": "02:34",
+      "end_time": "03:04",
+      "quote": "The key insight here is...",
+      "reason": "Actionable advice with emotional hook",
+      "download_url": "/api/download/uuid-string/clip-1.mp4"
+    },
+    {
+      "clip_id": "clip-2",
+      "start_time": "08:12",
+      "end_time": "08:42",
+      "quote": "Most people don't realize...",
+      "reason": "Controversial take that challenges assumptions",
+      "download_url": "/api/download/uuid-string/clip-2.mp4"
+    },
+    {
+      "clip_id": "clip-3",
+      "start_time": "15:45",
+      "end_time": "16:15",
+      "quote": "Here's what nobody tells you...",
+      "reason": "Surprising insight with quotable one-liner",
+      "download_url": "/api/download/uuid-string/clip-3.mp4"
+    }
+  ]
+}
 ```
 
-## Progress Steps (in order)
-1. `downloading` (0-20%)
-2. `transcribing` (20-40%)
-3. `analyzing` (40-60%)
-4. `cutting` (60-80%)
-5. `merging` (80-90%)
-6. `converting` (90-100%)
+**Error Response (404 Not Found):**
+```json
+{
+  "error": "Job not found"
+}
+```
 
-## CORS
+**Error Response (400 Bad Request - Still Processing):**
+```json
+{
+  "error": "Clips not ready yet",
+  "status": "processing",
+  "current_step": "analyzing"
+}
+```
+
+---
+
+### 4. Download Individual Clip
+**GET** `/api/download/{job_id}/{clip_filename}`
+
+**Response:** Binary MP4 file stream
+
+**Headers:**
+```
+Content-Type: video/mp4
+Content-Disposition: attachment; filename="clip-1.mp4"
+```
+
+---
+
+## CORS Configuration
 Backend must allow:
 - Origin: `http://localhost:3000`
 - Methods: GET, POST, OPTIONS
 - Headers: Content-Type
+
+## Polling Strategy
+Frontend should poll `/api/status/{job_id}` every 2 seconds while status is `queued` or `processing`.
+
+## File Specifications
+- Output format: MP4 (H.264 video, AAC audio)
+- Aspect ratio: 9:16 (vertical)
+- Duration: 30 seconds
+- Crop method: Center crop from 16:9 source

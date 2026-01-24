@@ -1,226 +1,300 @@
+"""FastAPI backend for AI Video Clipper MVP."""
+
 import os
 import uuid
-import asyncio
-from typing import Dict, Optional
+from typing import Optional
 from contextlib import asynccontextmanager
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from dotenv import load_dotenv
 
-from services.youtube import is_valid_youtube_url, download_video
-from services.transcriber import transcribe_video, get_transcript_with_timestamps
+from services.youtube import download_video, validate_youtube_url
+from services.transcriber import transcribe_video, format_transcript_with_timestamps
 from services.analyzer import analyze_transcript
-from services.video_processor import process_video
-from services.thumbnail_generator import generate_thumbnail
+from services.video_processor import process_clips, merge_clips
 
-load_dotenv()
 
 # In-memory job storage
-jobs: Dict[str, dict] = {}
+jobs: dict = {}
 
-# Semaphore to limit concurrent jobs
-job_semaphore = asyncio.Semaphore(3)
+# Thread pool for blocking operations
+executor = ThreadPoolExecutor(max_workers=4)
 
-# Downloads directory
-DOWNLOADS_DIR = os.path.join(os.path.dirname(__file__), 'downloads')
-os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    downloads_dir = os.path.join(os.path.dirname(__file__), "downloads")
+    os.makedirs(downloads_dir, exist_ok=True)
+    yield
+    # Shutdown
+    executor.shutdown(wait=False)
+
+
+app = FastAPI(title="AI Video Clipper API", lifespan=lifespan)
+
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
 
 
 class ProcessRequest(BaseModel):
     youtube_url: str
 
 
-class JobStatus(BaseModel):
+class ProcessResponse(BaseModel):
     job_id: str
     status: str
-    progress: Optional[dict] = None
-    result: Optional[dict] = None
-    error: Optional[str] = None
+    message: str
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    print("[Main] Vibe Cut API starting up...")
-    yield
-    print("[Main] Vibe Cut API shutting down...")
+class StatusResponse(BaseModel):
+    job_id: str
+    status: str
+    current_step: Optional[str] = None
+    steps: dict
+    progress_percent: int
 
 
-app = FastAPI(
-    title="Vibe Cut API",
-    description="AI-powered viral clip generator",
-    version="0.1.0",
-    lifespan=lifespan
-)
-
-# CORS middleware - allow frontend origins from env or defaults
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
-CORS_ORIGINS = [
-    "http://localhost:3000",
-    FRONTEND_URL,
-]
-# Remove duplicates and empty strings
-CORS_ORIGINS = list(set(filter(None, CORS_ORIGINS)))
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
-)
+class ClipInfo(BaseModel):
+    clip_id: str
+    start_time: str
+    end_time: str
+    quote: str
+    reason: str
+    download_url: str
 
 
-def update_job_status(job_id: str, status: str, step: str = None, percent: int = 0,
-                      result: dict = None, error: str = None):
-    """Update job status in memory."""
-    jobs[job_id] = {
-        "job_id": job_id,
-        "status": status,
-        "progress": {"step": step, "percent": percent} if step else None,
-        "result": result,
-        "error": error
+class ClipsResponse(BaseModel):
+    job_id: str
+    status: str
+    video_title: str
+    clips: list[ClipInfo]
+    combined_clip_url: Optional[str] = None
+    preview_url: Optional[str] = None
+
+
+def calculate_progress(steps: dict) -> int:
+    """Calculate progress percentage based on step statuses."""
+    step_weights = {
+        "downloading": 25,
+        "transcribing": 25,
+        "analyzing": 25,
+        "clipping": 25
     }
-    print(f"[Main] Job {job_id}: {status} - {step} ({percent}%)")
+    progress = 0
+    for step, weight in step_weights.items():
+        if steps.get(step) == "completed":
+            progress += weight
+        elif steps.get(step) == "in_progress":
+            progress += weight // 2
+    return progress
 
 
-async def process_video_job(job_id: str, youtube_url: str):
-    """Background task to process video."""
-    async with job_semaphore:
-        try:
-            # Step 1: Download (0-20%)
-            update_job_status(job_id, "processing", "downloading", 10)
-            video_path, video_info = await asyncio.to_thread(
-                download_video, youtube_url, DOWNLOADS_DIR
-            )
-            update_job_status(job_id, "processing", "downloading", 20)
+def process_video_sync(job_id: str, youtube_url: str):
+    """Synchronous video processing pipeline."""
+    job = jobs[job_id]
+    base_dir = os.path.dirname(__file__)
+    job_dir = os.path.join(base_dir, "downloads", job_id)
 
-            # Step 2: Transcribe (20-40%)
-            update_job_status(job_id, "processing", "transcribing", 30)
-            transcript = await asyncio.to_thread(transcribe_video, video_path)
-            transcript_text = get_transcript_with_timestamps(transcript)
-            update_job_status(job_id, "processing", "transcribing", 40)
+    try:
+        # Step 1: Download
+        job["current_step"] = "downloading"
+        job["steps"]["downloading"] = "in_progress"
 
-            # Step 3: Analyze with Claude (40-55%)
-            update_job_status(job_id, "processing", "analyzing", 50)
-            moments = await asyncio.to_thread(analyze_transcript, transcript_text)
-            update_job_status(job_id, "processing", "analyzing", 55)
+        video_info = download_video(youtube_url, job_dir)
+        job["video_title"] = video_info["title"]
+        job["source_path"] = video_info["filepath"]
+        job["steps"]["downloading"] = "completed"
 
-            # Step 4: Generate thumbnail (55-65%)
-            update_job_status(job_id, "processing", "generating_thumbnail", 60)
-            thumbnail_path = os.path.join(DOWNLOADS_DIR, f"thumbnail_{job_id}.png")
-            best_moment = moments[0] if moments else None
-            thumbnail_generated = False
-            if best_moment:
-                try:
-                    await asyncio.to_thread(
-                        generate_thumbnail, best_moment['reason'], thumbnail_path
-                    )
-                    thumbnail_generated = True
-                    print(f"[Main] Thumbnail generated for job {job_id}")
-                except Exception as e:
-                    print(f"[Main] Thumbnail generation failed (non-fatal): {e}")
-            update_job_status(job_id, "processing", "generating_thumbnail", 65)
+        # Step 2: Transcribe
+        job["current_step"] = "transcribing"
+        job["steps"]["transcribing"] = "in_progress"
 
-            # Step 5-6: Cut and merge (65-90%)
-            update_job_status(job_id, "processing", "cutting", 70)
-            update_job_status(job_id, "processing", "merging", 80)
+        transcript_data = transcribe_video(video_info["filepath"])
+        formatted_transcript = format_transcript_with_timestamps(transcript_data["segments"])
+        job["steps"]["transcribing"] = "completed"
 
-            # Step 6: Convert to vertical (90-100%)
-            update_job_status(job_id, "processing", "converting", 90)
-            final_path = await asyncio.to_thread(
-                process_video, video_path, moments, DOWNLOADS_DIR, job_id
-            )
-            update_job_status(job_id, "processing", "converting", 100)
+        # Step 3: Analyze
+        job["current_step"] = "analyzing"
+        job["steps"]["analyzing"] = "in_progress"
 
-            # Complete - build result with optional thumbnail
-            result_data = {
-                "download_url": f"/api/download/{job_id}",
-                "moments": moments
-            }
-            if thumbnail_generated:
-                result_data["thumbnail_url"] = f"/api/thumbnail/{job_id}"
+        moments = analyze_transcript(formatted_transcript)
+        job["steps"]["analyzing"] = "completed"
 
-            update_job_status(job_id, "completed", result=result_data)
-            print(f"[Main] Job {job_id} completed successfully!")
+        # Step 4: Create clips
+        job["current_step"] = "clipping"
+        job["steps"]["clipping"] = "in_progress"
 
-        except ValueError as e:
-            print(f"[Main] Job {job_id} failed: {e}")
-            update_job_status(job_id, "failed", error=str(e))
-        except Exception as e:
-            print(f"[Main] Job {job_id} error: {e}")
-            update_job_status(job_id, "failed", error=f"Processing failed: {str(e)}")
+        clips = process_clips(video_info["filepath"], job_dir, moments)
+        job["clips"] = clips
+
+        # Merge all clips into one combined video
+        clip_filenames = [clip["filename"] for clip in clips]
+        merge_clips(job_dir, clip_filenames)
+        job["combined_clip"] = "combined.mp4"
+
+        job["steps"]["clipping"] = "completed"
+
+        # Done
+        job["status"] = "completed"
+        job["current_step"] = None
+
+    except Exception as e:
+        job["status"] = "failed"
+        job["error"] = str(e)
+        print(f"[ERROR] Job {job_id} failed: {e}")
 
 
-@app.post("/api/process", status_code=202)
-async def start_processing(request: ProcessRequest, background_tasks: BackgroundTasks):
-    """Start processing a YouTube video."""
-    print(f"[Main] Received request for: {request.youtube_url}")
+async def process_video_async(job_id: str, youtube_url: str):
+    """Async wrapper to run blocking processing in thread pool."""
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(executor, process_video_sync, job_id, youtube_url)
 
-    # Validate URL
-    if not is_valid_youtube_url(request.youtube_url):
+
+@app.post("/api/process", response_model=ProcessResponse, status_code=202)
+async def submit_video(request: ProcessRequest, background_tasks: BackgroundTasks):
+    """Submit a YouTube video for processing."""
+    if not validate_youtube_url(request.youtube_url):
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
 
-    # Create job
-    job_id = str(uuid.uuid4())[:8]
-    update_job_status(job_id, "processing", "downloading", 0)
+    job_id = str(uuid.uuid4())
 
-    # Start background processing
-    background_tasks.add_task(process_video_job, job_id, request.youtube_url)
-
-    return {
+    jobs[job_id] = {
         "job_id": job_id,
-        "status": "processing",
-        "message": "Processing started"
+        "status": "queued",
+        "current_step": None,
+        "steps": {
+            "downloading": "pending",
+            "transcribing": "pending",
+            "analyzing": "pending",
+            "clipping": "pending"
+        },
+        "video_title": None,
+        "clips": [],
+        "combined_clip": None,
+        "error": None
     }
 
+    background_tasks.add_task(process_video_async, job_id, request.youtube_url)
 
-@app.get("/api/status/{job_id}")
+    jobs[job_id]["status"] = "processing"
+
+    return ProcessResponse(
+        job_id=job_id,
+        status="queued",
+        message="Video processing started"
+    )
+
+
+@app.get("/api/status/{job_id}", response_model=StatusResponse)
 async def get_status(job_id: str):
-    """Get job status."""
-    if job_id not in jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    return jobs[job_id]
-
-
-@app.get("/api/download/{job_id}")
-async def download_result(job_id: str):
-    """Download processed video."""
+    """Get the current processing status of a job."""
     if job_id not in jobs:
         raise HTTPException(status_code=404, detail="Job not found")
 
     job = jobs[job_id]
-    if job["status"] != "completed":
-        raise HTTPException(status_code=400, detail="Job not completed")
+    progress = calculate_progress(job["steps"])
 
-    file_path = os.path.join(DOWNLOADS_DIR, f"vibecut_{job_id}.mp4")
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    return FileResponse(
-        file_path,
-        media_type="video/mp4",
-        filename=f"vibecut_{job_id}.mp4"
+    return StatusResponse(
+        job_id=job_id,
+        status=job["status"],
+        current_step=job["current_step"],
+        steps=job["steps"],
+        progress_percent=progress
     )
 
 
-@app.get("/api/thumbnail/{job_id}")
-async def get_thumbnail(job_id: str):
-    """Get generated thumbnail for a job."""
+@app.get("/api/clips/{job_id}")
+async def get_clips(job_id: str):
+    """Get the completed clips for a job."""
     if job_id not in jobs:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    file_path = os.path.join(DOWNLOADS_DIR, f"thumbnail_{job_id}.png")
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    job = jobs[job_id]
 
-    print(f"[Main] Serving thumbnail for job {job_id}")
+    if job["status"] != "completed":
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "Clips not ready yet",
+                "status": job["status"],
+                "current_step": job["current_step"]
+            }
+        )
+
+    clips_with_urls = []
+    for clip in job["clips"]:
+        clips_with_urls.append(ClipInfo(
+            clip_id=clip["clip_id"],
+            start_time=clip["start_time"],
+            end_time=clip["end_time"],
+            quote=clip["quote"],
+            reason=clip["reason"],
+            download_url=f"/api/download/{job_id}/{clip['filename']}"
+        ))
+
+    # Combined clip URLs
+    combined_filename = job.get("combined_clip", "combined.mp4")
+    combined_url = f"/api/download/{job_id}/{combined_filename}"
+    preview_url = f"/api/preview/{job_id}/{combined_filename}"
+
+    return ClipsResponse(
+        job_id=job_id,
+        status="completed",
+        video_title=job["video_title"] or "Unknown",
+        clips=clips_with_urls,
+        combined_clip_url=combined_url,
+        preview_url=preview_url
+    )
+
+
+@app.get("/api/download/{job_id}/{clip_filename}")
+async def download_clip(job_id: str, clip_filename: str):
+    """Download a specific clip file."""
+    if job_id not in jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    base_dir = os.path.dirname(__file__)
+    clip_path = os.path.join(base_dir, "downloads", job_id, clip_filename)
+
+    if not os.path.exists(clip_path):
+        raise HTTPException(status_code=404, detail="Clip not found")
+
     return FileResponse(
-        file_path,
-        media_type="image/png",
-        filename=f"vibecut_thumbnail_{job_id}.png"
+        clip_path,
+        media_type="video/mp4",
+        filename=clip_filename,
+        headers={"Content-Disposition": f'attachment; filename="{clip_filename}"'}
+    )
+
+
+@app.get("/api/preview/{job_id}/{clip_filename}")
+async def preview_clip(job_id: str, clip_filename: str):
+    """Stream a clip for inline preview (no download prompt)."""
+    if job_id not in jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    base_dir = os.path.dirname(__file__)
+    clip_path = os.path.join(base_dir, "downloads", job_id, clip_filename)
+
+    if not os.path.exists(clip_path):
+        raise HTTPException(status_code=404, detail="Clip not found")
+
+    return FileResponse(
+        clip_path,
+        media_type="video/mp4",
+        filename=clip_filename
+        # No Content-Disposition header = inline playback
     )
 
 
@@ -228,8 +302,3 @@ async def get_thumbnail(job_id: str):
 async def health_check():
     """Health check endpoint."""
     return {"status": "healthy"}
-
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
